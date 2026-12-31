@@ -1,0 +1,52 @@
+name: windows-test
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - name: fake game folder
+        run: |
+          $g = "D:\Games\World of Warcraft\_forever_"
+          New-Item -ItemType Directory -Force "$g\Interface\AddOns\Old", "$g\WTF" | Out-Null
+          Set-Content "$g\Interface\AddOns\Old\a.lua" "old"
+          Set-Content "$g\WTF\Config.wtf" "SET gxApi `"d3d11`"`r`nSET uiScale `"0.5`""
+      - name: real download, wrong password
+        run: |
+          $env:WOW_SETUP_PW = "wrong"
+          cmd /c "curl.exe -sSL --fail -o t.bat https://github.com/sangchane/wow-forever-setup/releases/download/setup/install.bat && t.bat < nul"
+          $size = (Get-Item "$env:TEMP\wow-forever-setup\setup.bin").Length
+          Write-Host "downloaded $size"
+          if ($size -lt 100MB) { throw "download" }
+          if (-not (Test-Path "D:\Games\World of Warcraft\_forever_\Interface\AddOns\Old\a.lua")) { throw "touched addons" }
+          if (Test-Path "$env:TEMP\wow-forever-setup\setup.tgz") { throw "decrypted" }
+      - name: make dummy package
+        shell: bash
+        run: |
+          mkdir -p d/Interface/AddOns/New "d/WTF/Account/1#1"
+          head -c 5000000 /dev/urandom > d/Interface/AddOns/New/big.bin
+          echo saved > "d/WTF/Account/1#1/s.lua"
+          tar -czf d.tgz -C d Interface WTF
+          openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -md sha256 -salt -pass pass:test-pass -in d.tgz -out d.bin
+      - name: dummy install, right password
+        run: |
+          $env:WOW_SETUP_PW = "test-pass"
+          $s = [IO.File]::ReadAllText("$pwd\install.ps1")
+          $sha = (Get-FileHash d.bin).Hash
+          $url = "file:///" + ("$pwd\d.bin" -replace "\\", "/")
+          $s = $s -replace 'https://github.com/[^"]+setup\.bin', $url -replace '-ne "[0-9a-f]{64}"', "-ne `"$sha`""
+          Invoke-Expression $s
+          $g = "D:\Games\World of Warcraft\_forever_"
+          if ((Get-FileHash "$g\Interface\AddOns\New\big.bin").Hash -ne (Get-FileHash d\Interface\AddOns\New\big.bin).Hash) { throw "content" }
+          if (-not (Test-Path "$g\WTF\Account\1#1\s.lua")) { throw "settings" }
+          if (Test-Path "$g\Interface\AddOns\Old") { throw "old not moved" }
+          if (-not (Test-Path "$g\before-*\AddOns\Old\a.lua")) { throw "no backup" }
+          $c = Get-Content "$g\WTF\Config.wtf"; $c
+          if (@($c -match "uiScale ").Count -ne 1 -or -not ($c -match "gxApi")) { throw "config" }
+          if (Test-Path "$env:TEMP\wow-forever-setup\setup.tgz") { throw "left files" }
