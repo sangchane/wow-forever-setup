@@ -3,7 +3,7 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
-  install:
+  download:
     runs-on: windows-latest
     timeout-minutes: 20
     defaults:
@@ -26,6 +26,20 @@ jobs:
           if ($size -lt 100MB) { throw "download" }
           if (-not (Test-Path "D:\Games\World of Warcraft\_forever_\Interface\AddOns\Old\a.lua")) { throw "touched addons" }
           if (Test-Path "$env:TEMP\wow-forever-setup\setup.tgz") { throw "decrypted" }
+  install:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: powershell
+    steps:
+      - uses: actions/checkout@v4
+      - name: fake game folder
+        run: |
+          $g = "D:\Games\World of Warcraft\_forever_"
+          New-Item -ItemType Directory -Force "$g\Interface\AddOns\Old", "$g\WTF" | Out-Null
+          Set-Content "$g\Interface\AddOns\Old\a.lua" "old"
+          Set-Content "$g\WTF\Config.wtf" "SET gxApi `"d3d11`"`r`nSET uiScale `"0.5`""
       - name: make dummy package
         shell: bash
         run: |
@@ -48,5 +62,5 @@ jobs:
           if (Test-Path "$g\Interface\AddOns\Old") { throw "old not moved" }
           if (-not (Test-Path "$g\before-*\AddOns\Old\a.lua")) { throw "no backup" }
           $c = Get-Content "$g\WTF\Config.wtf"; $c
-          if (@($c -match "uiScale ").Count -ne 1 -or -not ($c -match "gxApi")) { throw "config" }
+          if (@($c -match "^SET uiScale ").Count -ne 1 -or -not ($c -match "gxApi")) { throw "config" }
           if (Test-Path "$env:TEMP\wow-forever-setup\setup.tgz") { throw "left files" }
